@@ -207,6 +207,8 @@ let hasModel = false
 let hasTitle = false
 let hasBadge = false
 let hasCleanTask = false
+let hasBothQuestions = false
+let hasBothAnswers = false
 console.log('  已发送:', cardCall !== undefined)
 if (cardCall !== undefined) {
   const body = JSON.parse(cardCall.body)
@@ -245,24 +247,36 @@ emit('tools/pre-execute', {
   name: 'ask_user_question',
   callId: 'call_q1',
   agent: { id: SESSION },
-  arguments: { questions: [{ id: 'q1', question: '要选哪个方案？', options: [{ label: '方案 A' }, { label: '方案 B' }] }] },
+  arguments: {
+    questions: [
+      { id: 'q1', question: '要选哪个方案？', options: [{ label: '方案 A' }, { label: '方案 B' }] },
+      { id: 'q2', header: '其次', question: '要不要顺便补文档？', options: [{ label: '要' }, { label: '不要' }] },
+    ],
+  },
 }, () => {})
 await wait(400)
 
-console.log('=== 3. 提问卡片 ===')
+console.log('=== 3. 提问卡片（一次两个问题）===')
 const questionCard = sent[sent.length - 1]
 const questionBody = questionCard ? questionCard.content : ''
-console.log('  已发送:', questionCard !== undefined, '| 含「直接回答这个问题」:', questionBody.includes('直接回答这个问题'))
+console.log('  已发送:', questionCard !== undefined)
+hasBothQuestions = questionBody.includes('要选哪个方案？')
+  && questionBody.includes('要不要顺便补文档？')
+  && questionBody.includes('按顺序每行回答一个问题')
+console.log('  两个问题+作答指引都在卡片里:', hasBothQuestions)
 
-queuedReplies.push({ parentId: questionCard.messageId, text: '方案 B' })
+queuedReplies.push({ parentId: questionCard.messageId, text: '方案 B\n不要' })
 await wait(4500)
 
-console.log('=== 4. 回复提问卡片 → 回答而非排队 ===')
+console.log('=== 4. 回复提问卡片 → 按行映射到每个问题 ===')
 console.log('  userQuestions.answer 调用:', answered.length)
-if (answered.length > 0) {
-  console.log('  callId:', answered[0].callId)
-  console.log('  answers:', JSON.stringify(answered[0].answer))
-}
+if (answered.length > 0) console.log('  answers:', JSON.stringify(answered[0].answer))
+hasBothAnswers = answered.length > 0
+  && JSON.stringify(answered[0].answer.answers) === JSON.stringify([
+    { id: 'q1', selected: ['方案 B'] },
+    { id: 'q2', selected: ['不要'] },
+  ])
+console.log('  逐题映射正确（含精确优先）:', hasBothAnswers)
 console.log('  未误投为普通消息:', delivered.length === beforeDelivered)
 
 // ── phase 5: open question in the waterfall → Feishu reply settles it ────────
@@ -299,6 +313,8 @@ const pass = cardCall !== undefined
   && hasTitle
   && hasBadge
   && hasCleanTask
+  && hasBothQuestions
+  && hasBothAnswers
   && delivered.length === beforeDelivered
   && beforeDelivered >= 1
   && answered.length === 1
