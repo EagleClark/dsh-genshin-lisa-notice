@@ -35,6 +35,8 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
   var INTERACTION_AUDIO_PATH = "/dsh-genshin-lisa-notice/interaction.mp3";
   var VOICE_PLAY_PATH = "/dsh-genshin-lisa-notice/voice.mp3";
   var CLIENT_DIAG_PATH = "/dsh-genshin-lisa-notice/client-diag";
+  var SECRET_PATH = "/dsh-genshin-lisa-notice/secret";
+  var SECRET_STATUS_PATH = "/dsh-genshin-lisa-notice/secret-status";
   // Every plugin route requires this header. A cross-site simple request cannot
   // set it, so a hostile page can neither drain the notification poll nor post
   // uploads; the browser half must therefore send it on all four calls.
@@ -294,6 +296,20 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
       var [message, setMessage] = react.useState("");
       var [voices, setVoices] = react.useState([]);
       var [defaults, setDefaults] = react.useState({});
+      var [secretStatus, setSecretStatus] = react.useState(null);
+
+      // The App Secret lives in the DSH credential store, so the form only ever
+      // shows whether it is configured — never the value.
+      react.useEffect(function () {
+        var alive = true;
+        fetch(SECRET_STATUS_PATH, { cache: "no-store", headers: CLIENT_HEADERS })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (alive && data && data.ok) setSecretStatus(data);
+          })
+          .catch(function () { /* status is advisory only */ });
+        return function () { alive = false; };
+      }, []);
 
       react.useEffect(function () {
         return form.subscribe(function () {
@@ -488,14 +504,32 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
         diag({ step: "write-result", key: key, accepted: accepted });
       }
 
+      // The App Secret is written to the DSH credential store, never into this
+      // bundle's config: a config value would travel through the settings mirror
+      // and any config export.
+      async function saveSecret(value) {
+        var res = await fetch(SECRET_PATH, {
+          method: "POST",
+          headers: Object.assign({ "content-type": "application/json" }, CLIENT_HEADERS),
+          body: JSON.stringify({ value: value }),
+        });
+        var json = await res.json().catch(function () { return {}; });
+        if (!res.ok || !json.ok) throw new Error(json.error || ("HTTP " + res.status));
+        setSecretStatus(json);
+        return json;
+      }
+
       async function applyStaged() {
         // Validate everything first: a bad number must not leave a half-applied
         // form behind.
-        var credentialKeys = ["feishuAppId", "feishuAppSecret", "feishuChatId"];
+        var credentialKeys = ["feishuAppId", "feishuChatId"];
+        var secretDraft = typeof draft.feishuAppSecret === "string" ? draft.feishuAppSecret.trim() : "";
         var keys = Object.keys(draft);
         var planned = [];
         for (var i = 0; i < keys.length; i += 1) {
           var key = keys[i];
+          // Routed to the credential store below, not to the plugin config.
+          if (key === "feishuAppSecret") continue;
           var normalised = normalise(key, draft[key]);
           if (normalised.error) {
             setMessage(normalised.error);
@@ -513,7 +547,8 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
           planned.push({ key: key, value: normalised.value });
         }
         var hasAudio = pendingCompletion !== null || pendingInteraction !== null;
-        if (planned.length === 0 && !hasAudio) {
+        var hasSecret = secretDraft !== "";
+        if (planned.length === 0 && !hasAudio && !hasSecret) {
           setDraft({});
           setMessage("没有需要保存的修改 / Nothing to save");
           return;
@@ -521,7 +556,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
 
         setSaving(true);
         setMessage("");
-        diag({ step: "apply-start", planned: planned.length, hasAudio: hasAudio });
+        diag({ step: "apply-start", planned: planned.length, hasAudio: hasAudio, hasSecret: hasSecret });
         try {
           var pendingByField = { completion: pendingCompletion, interaction: pendingInteraction };
           var fields = ["completion", "interaction"];
@@ -535,10 +570,14 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
           for (var p = 0; p < planned.length; p += 1) {
             await writeOne(planned[p].key, planned[p].value);
           }
+          if (hasSecret) {
+            var saved = await saveSecret(secretDraft);
+            diag({ step: "secret-saved", configured: saved.configured });
+          }
           setPendingCompletion(null);
           setPendingInteraction(null);
           setDraft({});
-          setMessage("已保存并生效 / Saved");
+          setMessage(hasSecret ? "已保存并写入凭据库 / Saved" : "已保存并生效 / Saved");
           diag({ step: "apply-ok" });
         } catch (error) {
           setMessage("保存失败 / Save failed: " + messageOf(error));
@@ -767,9 +806,19 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
                 key: "feishuAppId", label: "App ID", placeholder: "cli_ 开头",
               }),
               textField({
-                key: "feishuAppSecret", label: "App Secret", type: "password", placeholder: "应用密钥",
+                key: "feishuAppSecret", label: "App Secret", type: "password",
+                placeholder: "应用密钥（写入 DSH 凭据库）",
                 secret: true,
+                hint: "保存到 DSH 凭据库（ref：" + String(value.feishuAppSecretRef || "DSH_FEISHU_APP_SECRET") +
+                  "），不会写进插件配置；留空表示不修改。",
               }),
+              react.createElement("p", { className: "dgn-fieldHint" },
+                secretStatus === null
+                  ? "凭据库：读取中…"
+                  : secretStatus.configured
+                    ? "凭据库：已配置" + (secretStatus.masked ? "（" + secretStatus.masked + "）" : "")
+                    : "凭据库：未配置",
+              ),
               textField({
                 key: "feishuChatId", label: "群 chat_id", placeholder: "oc_ 开头",
               }),
