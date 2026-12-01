@@ -77,6 +77,10 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
     ".dgn-fieldLabel{color:var(--dsw-alias-label-primary);font-size:13px;font-weight:500;line-height:1.5}",
     ".dgn-fieldStatus{color:var(--dsw-alias-label-secondary);font-size:12px;line-height:1.5;margin-top:4px}",
     ".dgn-fieldHint{color:var(--dsw-alias-label-tertiary);font-size:12px;line-height:1.5;margin:6px 0 0}",
+    ".dgn-help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin-left:6px;border-radius:50%;background:var(--dsw-alias-bg-module-platform);color:var(--dsw-alias-label-secondary);font-size:11px;line-height:1;cursor:help;user-select:none;vertical-align:middle}",
+    ".dgn-help:hover{color:var(--dsw-alias-label-primary)}",
+    ".dgn-helpBubble{position:absolute;left:0;bottom:calc(100% + 6px);width:330px;max-width:70vw;padding:9px 11px;border-radius:8px;border:1px solid var(--dsw-alias-border-l2);background:var(--dsw-alias-bg-layer-3);color:var(--dsw-alias-label-secondary);font-size:12px;font-weight:400;line-height:1.6;box-shadow:0 8px 22px rgba(0,0,0,.3);opacity:0;pointer-events:none;transition:opacity .12s ease;z-index:40;white-space:pre-line;text-align:left}",
+    ".dgn-help:hover .dgn-helpBubble{opacity:1}",
     ".dgn-btnRow{display:flex;align-items:center;gap:8px;margin-top:8px}",
     ".dgn-pick{background:var(--dsw-alias-bg-layer-3);border:1px solid var(--dsw-alias-border-l2);color:var(--dsw-alias-label-secondary);border-radius:8px;padding:5px 14px;font-size:13px;line-height:1.5;cursor:pointer}",
     ".dgn-pick:hover:not(:disabled){color:var(--dsw-alias-label-primary);border-color:var(--dsw-alias-label-dimmed)}",
@@ -649,6 +653,15 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
         );
       }
 
+      // `?` marker whose explanation appears on hover (CSS-only, so it works
+      // without a portal and stays inside the settings scroll container).
+      function helpBadge(text) {
+        return react.createElement("span", { className: "dgn-help", role: "img", "aria-label": text },
+          "?",
+          react.createElement("span", { className: "dgn-helpBubble" }, text),
+        )
+      }
+
       // A labelled text field. `secret` masks the value; the box never renders a
       // stored secret back, so leaving it alone keeps the stored one.
       function textField(options) {
@@ -657,7 +670,10 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
         var current = eff(key);
         var shown = draft[key] !== undefined ? draft[key] : (options.secret === true ? "" : (current === undefined || current === null ? "" : String(current)));
         return react.createElement("div", { className: "dgn-field" },
-          react.createElement("div", { className: "dgn-fieldLabel" }, options.label),
+          react.createElement("div", { className: "dgn-fieldLabel" },
+            options.label,
+            options.help ? helpBadge(options.help) : null,
+          ),
           react.createElement("input", {
             className: "dgn-input",
             type: options.type || "text",
@@ -764,6 +780,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
                 key: "feishuAllowedSenders", label: "允许的发送者 open_id（逗号分隔）",
                 placeholder: "ou_xxxxxxxxxxxxxxxx, ou_yyyyyyyyyyyyyyyy",
                 hint: "只有这些 open_id 的回复会被执行；留空表示任何人都不允许（安全默认）。",
+                help: "怎么拿 open_id（三选一）：\n1. 让对方在群里说一句话 —— 插件会拒绝，并在飞书回执里写出「发送者未授权（ou_…）」，那串就是 open_id。\n2. 飞书开放平台 → 通讯录 → 点开该成员，详情里有 open_id（需要通讯录读取权限）。\n3. 在插件目录运行 node tools/feishu-read.mjs，会列出群里消息的发送者 id。\n\n填多个用逗号分隔，例如：ou_aaa, ou_bbb",
               }),
             )
             : null,
