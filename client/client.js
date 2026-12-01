@@ -35,6 +35,10 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
   var INTERACTION_AUDIO_PATH = "/dsh-genshin-lisa-notice/interaction.mp3";
   var VOICE_PLAY_PATH = "/dsh-genshin-lisa-notice/voice.mp3";
   var CLIENT_DIAG_PATH = "/dsh-genshin-lisa-notice/client-diag";
+  // Every plugin route requires this header. A cross-site simple request cannot
+  // set it, so a hostile page can neither drain the notification poll nor post
+  // uploads; the browser half must therefore send it on all four calls.
+  var CLIENT_HEADERS = { "x-dgn-client": "1" };
   // Package name == Loader row id == settings namespace of this bundle.
   var PKG = "dsh-genshin-lisa-notice";
   var ENTRY_ID = PKG;
@@ -225,7 +229,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
     // neither the card nor the alerts would ever mount.
     var poll = async function () {
       try {
-        var res = await fetch(POLL_PATH, { method: "GET", cache: "no-store" });
+        var res = await fetch(POLL_PATH, { method: "GET", cache: "no-store", headers: CLIENT_HEADERS });
         if (!res.ok) return;
         var data = await res.json();
         if (!data) return;
@@ -295,7 +299,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
 
       react.useEffect(function () {
         var alive = true;
-        fetch(VOICES_PATH, { cache: "no-store" })
+        fetch(VOICES_PATH, { cache: "no-store", headers: CLIENT_HEADERS })
           .then(function (r) { return r.json(); })
           .then(function (data) {
             if (!alive) return;
@@ -424,7 +428,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
 
       async function upload(field, file) {
         var buf = await file.arrayBuffer();
-        var res = await fetch(UPLOAD_PATH + "?kind=" + field, { method: "POST", body: buf });
+        var res = await fetch(UPLOAD_PATH + "?kind=" + field, { method: "POST", body: buf, headers: CLIENT_HEADERS });
         var json = await res.json().catch(function () { return {}; });
         if (!res.ok || !json.ok) {
           throw new Error(json.error || ("HTTP " + res.status));
@@ -453,7 +457,7 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
         try {
           fetch(CLIENT_DIAG_PATH, {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            headers: Object.assign({ "content-type": "application/json" }, CLIENT_HEADERS),
             body: JSON.stringify(payload),
           }).catch(function () { /* diagnostics never break the form */ });
         } catch (error) { /* ignore */ }
@@ -729,6 +733,12 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
               channelChoice("bot", "飞书助手（可回复）", "应用机器人发到群，可直接在飞书里回复并回到原会话"),
               channelChoice("webhook", "飞书通知（Webhook）", "群自定义机器人，只能单向推送"),
             ),
+            mode === "off" ? null : react.createElement("div", { className: "dgn-toggles" },
+              toggle("feishuIncludeResult", "卡片包含结果正文"),
+            ),
+            mode === "off" ? null : react.createElement("p", { className: "dgn-fieldHint" },
+              "关闭「包含结果正文」后，飞书卡片只发状态与任务摘要，结果正文留在本机。",
+            ),
           ),
           // Exactly one channel's settings exist at a time: the assistant's
           // credentials under `bot`, the webhook address under `webhook`, and
@@ -749,6 +759,11 @@ window.__ModuleLoader__.load({ id: "dsh-genshin-lisa-notice", factory: (require)
               }),
               textField({
                 key: "feishuPollSeconds", label: "回复拉取间隔（秒）", type: "number", placeholder: "2–60，默认 5",
+              }),
+              textField({
+                key: "feishuAllowedSenders", label: "允许的发送者 open_id（逗号分隔）",
+                placeholder: "ou_xxxxxxxxxxxxxxxx, ou_yyyyyyyyyyyyyyyy",
+                hint: "只有这些 open_id 的回复会被执行；留空表示任何人都不允许（安全默认）。",
               }),
             )
             : null,
